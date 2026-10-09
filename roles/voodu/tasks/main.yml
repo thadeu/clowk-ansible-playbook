@@ -1,0 +1,11 @@
+---
+# The installer also installs Docker when the "docker" binary is missing.
+# The docker role runs first, so the installer finds it and skips that step.
+- name: Install voodu  # noqa: command-instead-of-module
+  ansible.builtin.shell:
+    cmd: set -o pipefail && curl -fsSL {{ voodu_install_url }} | bash
+    executable: /bin/bash
+    creates: "{{ voodu_binary }}"
+  become: true
+  become_user: "{{ voodu_user }}"
+  environment: "{{ voodu_install_env }}"

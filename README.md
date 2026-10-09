@@ -11,11 +11,14 @@ The playbook installs and configures:
 | `common` | Base packages, timezone, optional hostname, automatic security updates |
 | `logging` | Size ceiling for logrotate, journal size cap |
 | `users` | Admin accounts, passwordless sudo, authorized SSH keys |
+| `ssm` | AWS SSM agent, so Session Manager works when SSH does not (EC2 only) |
 | `swap` | Swap file, `vm.swappiness`, `vm.vfs_cache_pressure` |
 | `firewall` | UFW, default-deny incoming, SSH rate limit, allowed ports |
 | `fail2ban` | fail2ban with an sshd jail that bans through UFW |
 | `ssh` | sshd hardening: no root login, low `MaxAuthTries`, short grace time |
 | `docker` | Docker Engine, Compose plugin, log rotation, docker group members |
+| `ecr` | ECR credential helper, `docker pull` from ECR with the instance IAM role (EC2 only) |
+| `voodu` | voodu server, from `voodu.clowk.in/install` |
 | `tools` | tcpdump, tshark, netstat, sngrep, aws-cli |
 
 Supported targets: Debian 11/12/13 and Ubuntu 20.04/22.04/24.04.
@@ -727,7 +730,10 @@ systemctl restart ssh
     ├── firewall/                UFW
     ├── fail2ban/                SSH jail
     ├── ssh/                     sshd hardening
+    ├── ssm/                     AWS SSM agent
     ├── docker/                  Docker Engine
+    ├── ecr/                     ECR credential helper
+    ├── voodu/                   voodu server
     └── tools/                   tcpdump, tshark, netstat, sngrep, aws-cli
 ```
 

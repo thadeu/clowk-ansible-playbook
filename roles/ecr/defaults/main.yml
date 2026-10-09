@@ -1,0 +1,12 @@
+---
+ecr_enabled: "{{ ansible_system_vendor | default('') == 'Amazon EC2' }}"
+
+# Accounts whose ~/.docker/config.json gets the ECR credential helper.
+# root is in the list because services that pull images often run as root.
+ecr_users: "{{ (admin_users | default([])) + ['root'] }}"
+
+# Empty  = "credsStore": "ecr-login", every registry goes through the helper.
+#          A "docker login" to Docker Hub then stops working for that user.
+# Filled = "credHelpers" for these registries only, e.g.
+#          - 123456789012.dkr.ecr.sa-east-1.amazonaws.com
+ecr_registries: []

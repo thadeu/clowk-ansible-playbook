@@ -2,7 +2,7 @@
 ssh_port: 22
 ssh_service_name: ssh
 
-ssh_permit_root_login: "no"
+ssh_permit_root_login: "yes"
 ssh_password_authentication: "yes"
 ssh_kbd_interactive_authentication: "no"
 ssh_pubkey_authentication: "yes"

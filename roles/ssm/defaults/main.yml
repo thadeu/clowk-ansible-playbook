@@ -1,0 +1,9 @@
+---
+# On by default only on EC2. Debian AMIs ship without the agent, and it is
+# the way back in when SSH is closed: Session Manager needs no open port.
+ssm_enabled: "{{ ansible_system_vendor | default('') == 'Amazon EC2' }}"
+
+# Empty reads the region from the instance metadata (IMDSv2).
+ssm_region: ""
+
+ssm_arch: "{{ 'arm64' if ansible_architecture == 'aarch64' else 'amd64' }}"

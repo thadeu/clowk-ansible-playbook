@@ -46,6 +46,11 @@
     - role: users
       tags: [users]
 
+    # Before the ssh role: Session Manager is the way back in if SSH breaks.
+    - role: ssm
+      tags: [ssm]
+      when: ssm_enabled | bool
+
     - role: swap
       tags: [swap]
 
@@ -62,6 +67,15 @@
 
     - role: docker
       tags: [docker]
+
+    - role: ecr
+      tags: [ecr]
+      when: ecr_enabled | bool
+
+    # After the docker role, so the installer finds Docker and skips it.
+    - role: voodu
+      tags: [voodu]
+      when: voodu_enabled | bool
 
     - role: tools
       tags: [tools]

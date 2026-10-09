@@ -1,0 +1,50 @@
+---
+- name: Read the installed services
+  ansible.builtin.service_facts:
+
+# Ubuntu AMIs already run the agent from a snap, under another unit name.
+- name: Work out whether the SSM agent is installed
+  ansible.builtin.set_fact:
+    ssm_agent_from_snap: "{{ 'snap.amazon-ssm-agent.amazon-ssm-agent.service' in ansible_facts.services }}"
+    ssm_agent_from_deb: "{{ 'amazon-ssm-agent.service' in ansible_facts.services }}"
+
+- name: Install the SSM agent from the regional S3 bucket
+  when:
+    - not ssm_agent_from_snap | bool
+    - not ssm_agent_from_deb | bool
+  block:
+    - name: Read an IMDSv2 token
+      ansible.builtin.uri:
+        url: http://169.254.169.254/latest/api/token
+        method: PUT
+        headers:
+          X-aws-ec2-metadata-token-ttl-seconds: "60"
+        return_content: true
+      register: ssm_imds_token
+      check_mode: false
+      when: ssm_region | length == 0
+
+    - name: Read the region from the instance metadata
+      ansible.builtin.uri:
+        url: http://169.254.169.254/latest/meta-data/placement/region
+        headers:
+          X-aws-ec2-metadata-token: "{{ ssm_imds_token.content }}"
+        return_content: true
+      register: ssm_imds_region
+      check_mode: false
+      when: ssm_region | length == 0
+
+    - name: Install the amazon-ssm-agent package
+      ansible.builtin.apt:
+        deb: >-
+          https://s3.{{ ssm_agent_region }}.amazonaws.com/amazon-ssm-{{ ssm_agent_region }}/latest/debian_{{ ssm_arch }}/amazon-ssm-agent.deb
+        lock_timeout: 300
+      vars:
+        ssm_agent_region: "{{ ssm_region if ssm_region | length > 0 else ssm_imds_region.content | trim }}"
+
+- name: Start the SSM agent on boot
+  ansible.builtin.systemd:
+    name: amazon-ssm-agent
+    enabled: true
+    state: started
+  when: not ssm_agent_from_snap | bool

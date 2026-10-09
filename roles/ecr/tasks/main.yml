@@ -1,0 +1,49 @@
+---
+# With the helper, "docker pull" from ECR uses the IAM role of the instance.
+# No "docker login", no token that expires after 12 hours.
+- name: Install the ECR credential helper
+  ansible.builtin.apt:
+    name: amazon-ecr-credential-helper
+    state: present
+    lock_timeout: 300
+
+- name: Build the Docker credential settings
+  ansible.builtin.set_fact:
+    ecr_docker_settings: >-
+      {{ {'credsStore': 'ecr-login'} if ecr_registries | length == 0
+         else {'credHelpers': dict(ecr_registries | zip(ecr_registries | map('regex_replace', '^.*$', 'ecr-login')))} }}
+
+- name: Read the passwd database
+  ansible.builtin.getent:
+    database: passwd
+
+- name: Create the Docker client directory
+  ansible.builtin.file:
+    path: "{{ ansible_facts.getent_passwd[item][4] }}/.docker"
+    state: directory
+    owner: "{{ item }}"
+    group: "{{ item }}"
+    mode: "0700"
+  loop: "{{ ecr_users }}"
+
+- name: Read the current Docker client configuration
+  ansible.builtin.slurp:
+    src: "{{ ansible_facts.getent_passwd[item][4] }}/.docker/config.json"
+  register: ecr_current_configs
+  failed_when: false
+  loop: "{{ ecr_users }}"
+
+# The settings are merged in, so a login or a setting that is already in the
+# file stays.
+- name: Point the Docker client at the ECR credential helper
+  ansible.builtin.copy:
+    dest: "{{ ansible_facts.getent_passwd[item.item][4] }}/.docker/config.json"
+    content: >-
+      {{ (item.content | default('e30=') | b64decode | from_json)
+         | combine(ecr_docker_settings, recursive=true) | to_nice_json }}
+    owner: "{{ item.item }}"
+    group: "{{ item.item }}"
+    mode: "0600"
+  loop: "{{ ecr_current_configs.results }}"
+  loop_control:
+    label: "{{ item.item }}"

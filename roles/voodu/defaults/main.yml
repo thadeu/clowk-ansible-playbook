@@ -1,0 +1,15 @@
+---
+voodu_enabled: true
+
+voodu_install_url: https://voodu.clowk.in/install
+
+# The installer makes this account the deploy user: it owns /opt/voodu and
+# joins the docker group. It needs passwordless sudo, which the users role
+# gives to every admin user.
+voodu_user: "{{ admin_users | first }}"
+
+# Passed to the installer, e.g. VERSION, VOODU_PAT_ADDR, SKIP_WIREGUARD.
+voodu_install_env: {}
+
+# The installer is skipped when this file exists.
+voodu_binary: /usr/local/bin/voodu
