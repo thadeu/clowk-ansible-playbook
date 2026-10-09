@@ -35,3 +35,12 @@ swap_size: 2G
 firewall_allowed_tcp_ports:
   - 80
   - 443
+
+# Extra apt packages installed by the common role.
+common_extra_packages:
+  - fish
+
+# Members of the docker group: the admin users plus the login user of the
+# image ("admin" on the Debian AMI). ansible_user is used instead of a fixed
+# name because the user module creates an account that does not exist.
+docker_users: "{{ (admin_users + [ansible_user | default('root')]) | unique }}"
