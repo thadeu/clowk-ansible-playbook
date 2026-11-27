@@ -80,3 +80,12 @@
     - role: tools
       tags: [tools]
       when: tools_enabled | bool
+
+  post_tasks:
+    # At the end, so the warning is the last thing before the recap.
+    # The firewall role sets the report only when it finds a blocking rule.
+    - name: Suggest the fix for iptables rules that block traffic before UFW
+      ansible.builtin.debug:
+        msg: "{{ firewall_iptables_report.splitlines() }}"
+      when: firewall_iptables_report is defined
+      tags: always

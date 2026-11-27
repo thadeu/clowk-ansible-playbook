@@ -1,0 +1,37 @@
+---
+# Read-only. The commands run in check mode too, so "just play check" also
+# shows the problem on a new server.
+
+- name: Read the live iptables rules of the INPUT and FORWARD chains
+  ansible.builtin.command: "iptables -S {{ item }}"
+  loop:
+    - INPUT
+    - FORWARD
+  register: firewall_iptables_live
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Look for the saved iptables rules file
+  ansible.builtin.stat:
+    path: "{{ firewall_iptables_rules_file }}"
+  register: firewall_rules_file_stat
+
+- name: Read the saved iptables rules file
+  ansible.builtin.slurp:
+    src: "{{ firewall_iptables_rules_file }}"
+  register: firewall_rules_file_content
+  when: firewall_rules_file_stat.stat.exists
+
+- name: Look for catch-all rules that block traffic before UFW
+  ansible.builtin.include_tasks: iptables_findings.yml
+  vars:
+    firewall_live_rules: >-
+      {{ firewall_iptables_live.results
+         | selectattr('rc', 'equalto', 0)
+         | map(attribute='stdout_lines')
+         | flatten }}
+
+    firewall_saved_rules: >-
+      {{ (firewall_rules_file_content.content | b64decode).splitlines()
+         if firewall_rules_file_stat.stat.exists else [] }}

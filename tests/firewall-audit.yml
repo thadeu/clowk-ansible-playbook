@@ -1,0 +1,103 @@
+---
+# Feeds the iptables audit of the firewall role with known rule sets and
+# checks what it finds. No server is needed.
+#
+#   just lint audit
+#
+- name: Check the iptables audit of the firewall role
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  vars_files:
+    - ../roles/firewall/defaults/main.yml
+    - ../roles/firewall/vars/main.yml
+
+  vars:
+    # "iptables -S" on an Oracle Cloud Ubuntu VM after UFW and Docker started.
+    oracle_live_rules:
+      - "-P INPUT DROP"
+      - "-A INPUT -m state --state RELATED,ESTABLISHED -j ACCEPT"
+      - "-A INPUT -p icmp -j ACCEPT"
+      - "-A INPUT -i lo -j ACCEPT"
+      - "-A INPUT -p tcp -m state --state NEW -m tcp --dport 22 -j ACCEPT"
+      - "-A INPUT -j REJECT --reject-with icmp-host-prohibited"
+      - "-A INPUT -j ufw-before-logging-input"
+      - "-A INPUT -j ufw-before-input"
+      - "-A INPUT -j ufw-after-input"
+      - "-P FORWARD DROP"
+      - "-A FORWARD -j DOCKER-USER"
+      - "-A FORWARD -j REJECT --reject-with icmp-host-prohibited"
+      - "-A FORWARD -j ufw-before-logging-forward"
+      - "-A FORWARD -j ufw-before-forward"
+
+    oracle_saved_rules:
+      - "*filter"
+      - ":INPUT ACCEPT [0:0]"
+      - "-A INPUT -i lo -j ACCEPT"
+      - "-A INPUT -p tcp -m state --state NEW -m tcp --dport 22 -j ACCEPT"
+      - "-A INPUT -j REJECT --reject-with icmp-host-prohibited"
+      - "-A FORWARD -j REJECT --reject-with icmp-host-prohibited"
+      - "-A OUTPUT -d 169.254.0.0/16 -j InstanceServices"
+      - "COMMIT"
+
+    # The same VM after the fix: only rules with a match condition, then UFW.
+    fixed_live_rules:
+      - "-P INPUT DROP"
+      - "-A INPUT -i lo -j ACCEPT"
+      - "-A INPUT -p tcp -m tcp --dport 25 -j REJECT --reject-with tcp-reset"
+      - "-A INPUT -j ufw-before-logging-input"
+      - "-A INPUT -j ufw-before-input"
+      - "-P FORWARD DROP"
+      - "-A FORWARD -j ufw-before-forward"
+
+  tasks:
+    - name: Audit a server with no blocking rule
+      ansible.builtin.include_tasks: ../roles/firewall/tasks/iptables_findings.yml
+      vars:
+        firewall_live_rules: "{{ fixed_live_rules }}"
+        firewall_saved_rules: []
+
+    - name: Check that a clean server gives no finding and no report
+      ansible.builtin.assert:
+        that:
+          - firewall_live_blocking == []
+          - firewall_saved_blocking == []
+          - firewall_iptables_report is not defined
+        fail_msg: "The audit reports a rule on a clean server."
+        success_msg: "A clean server gives no finding."
+
+    - name: Audit a new server where UFW is not active yet
+      ansible.builtin.include_tasks: ../roles/firewall/tasks/iptables_findings.yml
+      vars:
+        firewall_live_rules: "{{ oracle_live_rules | reject('search', 'ufw-') | list }}"
+        firewall_saved_rules: []
+
+    - name: Check that a catch-all rule counts when no UFW chain exists
+      ansible.builtin.assert:
+        that:
+          - firewall_live_blocking | length == 2
+        fail_msg: "The audit misses the catch-all rules before UFW starts."
+        success_msg: "Catch-all rules are found before UFW starts."
+
+    - name: Audit an Oracle Cloud server
+      ansible.builtin.include_tasks: ../roles/firewall/tasks/iptables_findings.yml
+      vars:
+        firewall_live_rules: "{{ oracle_live_rules }}"
+        firewall_saved_rules: "{{ oracle_saved_rules }}"
+
+    - name: Check the findings and the fix for an Oracle Cloud server
+      ansible.builtin.assert:
+        that:
+          - firewall_live_blocking == ['-A INPUT -j REJECT --reject-with icmp-host-prohibited',
+                                       '-A FORWARD -j REJECT --reject-with icmp-host-prohibited']
+          - firewall_saved_blocking | length == 2
+          - "'sudo iptables -D INPUT -j REJECT --reject-with icmp-host-prohibited' in firewall_iptables_report"
+          - "'sudo iptables -D FORWARD -j REJECT --reject-with icmp-host-prohibited' in firewall_iptables_report"
+          - "\"sudo sed -i '/^-A INPUT -j REJECT --reject-with icmp-host-prohibited$/d' /etc/iptables/rules.v4\" in firewall_iptables_report"
+          - "'InstanceServices' not in firewall_iptables_report"
+        fail_msg: "The audit does not find the Oracle Cloud rules."
+        success_msg: "The Oracle Cloud rules are found, with the fix."
+
+    - name: Show the report that the playbook prints
+      ansible.builtin.debug:
+        msg: "{{ firewall_iptables_report.splitlines() }}"

@@ -1,0 +1,60 @@
+---
+# Input:
+#   firewall_live_rules   lines of "iptables -S INPUT" and "iptables -S FORWARD"
+#   firewall_saved_rules  lines of the saved rules file, [] when there is none
+#
+# Output:
+#   firewall_live_blocking   live catch-all rules that come before the UFW chains
+#   firewall_saved_blocking  catch-all rules in the saved file
+#   firewall_iptables_report the fix, printed at the end of the play
+#
+# The audit only reports. It never changes a rule.
+
+- name: Find the live catch-all rules that come before the UFW chains
+  ansible.builtin.set_fact:
+    firewall_live_blocking: "{{ firewall_live_blocking_text.splitlines() | select('match', firewall_catch_all_pattern) | list }}"
+  vars:
+    firewall_live_blocking_text: |-
+      {% set ns = namespace(ufw_chains=[]) %}
+      {% for line in firewall_live_rules %}
+      {% set chain = line.split(' ')[1] if line.startswith('-A ') else '' %}
+      {% if line is match(firewall_ufw_jump_pattern) %}
+      {% set ns.ufw_chains = ns.ufw_chains + [chain] %}
+      {% elif chain not in ns.ufw_chains and line is match(firewall_catch_all_pattern) %}
+      {{ line }}
+      {% endif %}
+      {% endfor %}
+
+# netfilter-persistent loads this file at boot, before UFW. A rule in it comes
+# back after a reboot, even after it was removed from the live chains.
+- name: Find the catch-all rules in the saved rules file
+  ansible.builtin.set_fact:
+    firewall_saved_blocking: "{{ firewall_saved_rules | select('match', firewall_catch_all_pattern) | list }}"
+
+- name: Write the fix for the rules that block traffic before UFW
+  ansible.builtin.set_fact:
+    firewall_iptables_report: |-
+      iptables rules reject the traffic before UFW reads it. The ports that UFW
+      allows ({{ ([ssh_port] + firewall_allowed_tcp_ports) | unique | join(', ') }}) time out from the internet.
+      Cloud images ship these rules (Oracle Cloud Ubuntu, for example).
+      {% if firewall_live_blocking %}
+
+      Live rules. Remove them now:
+      {% for rule in firewall_live_blocking %}
+        sudo iptables {{ rule | regex_replace('^-A ', '-D ') }}
+      {% endfor %}
+      {% endif %}
+      {% if firewall_saved_blocking %}
+
+      Saved rules in {{ firewall_iptables_rules_file }}. They come back after a reboot:
+      {% for rule in firewall_saved_blocking %}
+        sudo sed -i '/^{{ rule }}$/d' {{ firewall_iptables_rules_file }}
+      {% endfor %}
+      {% endif %}
+
+      Do not flush every rule (iptables -F). The OUTPUT chain holds the rules
+      for the cloud metadata service and the boot volume.
+
+      Also check the cloud firewall (Oracle Security List or NSG): the source
+      must be 0.0.0.0/0, and the Source Port Range must stay empty (All).
+  when: (firewall_live_blocking | length > 0) or (firewall_saved_blocking | length > 0)

@@ -45,3 +45,9 @@
 - name: Enable UFW
   community.general.ufw:
     state: enabled
+
+# Some cloud images reject every packet before UFW reads it. The play prints
+# the fix at the end. See "Cloud images with their own iptables rules".
+- name: Audit the iptables rules that run before UFW
+  ansible.builtin.include_tasks: iptables_audit.yml
+  when: firewall_audit_iptables | bool

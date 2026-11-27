@@ -15,3 +15,10 @@ firewall_allowed_udp_ports: []
 firewall_rate_limit_ssh: true
 
 firewall_logging: low
+
+# Look for iptables rules that reject traffic before UFW reads it (Oracle Cloud
+# images ship them). The play only prints the fix. It never removes a rule.
+firewall_audit_iptables: true
+
+# The file that netfilter-persistent loads at boot.
+firewall_iptables_rules_file: /etc/iptables/rules.v4

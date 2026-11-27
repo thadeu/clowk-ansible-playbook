@@ -2,9 +2,9 @@
 
 import '_shared.just'
 
-[doc('Run every check: syntax, ansible-lint and template rendering')]
+[doc('Run every check: syntax, ansible-lint, template rendering and the iptables audit')]
 [group('lint')]
-all: syntax ansible render
+all: syntax ansible render audit
 
 [doc('Check the playbook syntax')]
 [group('lint')]
@@ -25,6 +25,11 @@ yaml *args:
 [group('lint')]
 render:
     {{ RUN }} ansible-playbook tests/render-templates.yml -i localhost,
+
+[doc('Check the iptables audit against known rule sets (Oracle Cloud)')]
+[group('lint')]
+audit:
+    {{ RUN }} ansible-playbook tests/firewall-audit.yml -i localhost,
 
 [doc('Check the formatting of every justfile')]
 [group('lint')]

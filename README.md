@@ -13,7 +13,7 @@ The playbook installs and configures:
 | `users` | Admin accounts, passwordless sudo, authorized SSH keys |
 | `ssm` | AWS SSM agent, so Session Manager works when SSH does not (EC2 only) |
 | `swap` | Swap file, `vm.swappiness`, `vm.vfs_cache_pressure` |
-| `firewall` | UFW, default-deny incoming, SSH rate limit, allowed ports |
+| `firewall` | UFW, default-deny incoming, SSH rate limit, allowed ports, audit of cloud iptables rules |
 | `fail2ban` | fail2ban with an sshd jail that bans through UFW |
 | `ssh` | sshd hardening: no root login, low `MaxAuthTries`, short grace time |
 | `docker` | Docker Engine, Compose plugin, log rotation, docker group members |
@@ -354,6 +354,7 @@ just test              # everything
 just lint syntax       # ansible-playbook --syntax-check
 just lint ansible      # ansible-lint, production profile
 just lint render       # render every Jinja template and assert the output
+just lint audit        # check the iptables audit against the Oracle Cloud rules
 just lint fmt          # reformat every justfile
 just lint fmt-check    # fail if a justfile is not formatted
 ```
@@ -490,6 +491,8 @@ partition. It prints a message instead.
 | `firewall_allowed_tcp_ports` | `[80, 443]` | `ssh_port` is always open |
 | `firewall_allowed_udp_ports` | `[]` | UDP ports to open |
 | `firewall_rate_limit_ssh` | `true` | Deny an IP after 6 tries in 30 seconds |
+| `firewall_audit_iptables` | `true` | Report iptables rules that reject traffic before UFW. See [Cloud images with their own iptables rules](#cloud-images-with-their-own-iptables-rules) |
+| `firewall_iptables_rules_file` | `/etc/iptables/rules.v4` | The saved rules that netfilter-persistent loads at boot |
 
 ### fail2ban
 
@@ -591,6 +594,39 @@ docker run -p 127.0.0.1:8080:80 nginx      # private
 docker run -p 8080:80 nginx                # public, UFW does not block it
 ```
 
+### Cloud images with their own iptables rules
+
+Some cloud images ship iptables rules that reject every packet. The Oracle
+Cloud Ubuntu images open port 22 and then reject the rest:
+
+```
+-A INPUT -j REJECT --reject-with icmp-host-prohibited
+-A FORWARD -j REJECT --reject-with icmp-host-prohibited
+```
+
+UFW appends its chains after these rules, so the packets never get to UFW. The
+ports in `firewall_allowed_tcp_ports` time out from the internet, and Let's
+Encrypt cannot issue a certificate.
+
+The `firewall` role finds a catch-all `REJECT` or `DROP` rule that comes before
+the UFW chains, in the live rules and in `/etc/iptables/rules.v4`. The play
+does not remove it. At the end of the run it prints the commands that fix it:
+
+```
+Live rules. Remove them now:
+  sudo iptables -D INPUT -j REJECT --reject-with icmp-host-prohibited
+Saved rules in /etc/iptables/rules.v4. They come back after a reboot:
+  sudo sed -i '/^-A INPUT -j REJECT --reject-with icmp-host-prohibited$/d' /etc/iptables/rules.v4
+```
+
+The audit only reads, so `just play check` shows it too. Do not flush every
+rule (`iptables -F`): the `OUTPUT` chain holds the rules for the cloud metadata
+service and the boot volume.
+
+The cloud firewall is a separate layer. In an Oracle Security List or NSG, set
+the source to `0.0.0.0/0` and leave the **Source Port Range** empty. A client
+connects from a random port, so a rule with a source port matches nothing.
+
 ### Changing the SSH port
 
 1. Set `ssh_port` in `group_vars/all.yml`.
@@ -690,6 +726,7 @@ just image shell                 # or open a shell and work inside
 | Connection times out after the run | The SSH port changed. Add `ansible_port=<new port>` to the inventory. |
 | `Timeout waiting for privilege escalation` | The account needs a sudo password. Run `just play apply -K`. |
 | `The Docker daemon is not running` | Start Docker Desktop, or run with `RUNNER=local`. |
+| Ports time out from the internet, but work from your own IP | The cloud image rejects traffic before UFW. Read the iptables warning at the end of the run. See [Cloud images with their own iptables rules](#cloud-images-with-their-own-iptables-rules). |
 | `Bad configuration option: usekeychain` | An old image. Run `just image rebuild`. |
 | `ansible-lint is not on PATH` with `RUNNER=local` | Run `pip install ansible-lint`, or drop `RUNNER=local` to fall back to the container. |
 | `Permissions 0644 for '/root/.ssh/id_rsa' are too open` | Run `chmod 600 ~/.ssh/id_rsa` on the workstation. |
@@ -722,12 +759,13 @@ systemctl restart ssh
 ├── inventory/hosts.ini.example  Template. hosts.ini is git-ignored.
 ├── group_vars/all.yml           Your settings
 ├── tests/render-templates.yml   Renders every Jinja template
+├── tests/firewall-audit.yml     Checks the iptables audit with Oracle Cloud rules
 └── roles/
     ├── common/                  Packages, timezone, automatic updates
     ├── logging/                 logrotate ceiling, journal size cap
     ├── users/                   Accounts, sudo, SSH keys
     ├── swap/                    Swap file and sysctl
-    ├── firewall/                UFW
+    ├── firewall/                UFW, iptables audit
     ├── fail2ban/                SSH jail
     ├── ssh/                     sshd hardening
     ├── ssm/                     AWS SSM agent
