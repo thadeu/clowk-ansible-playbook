@@ -1,8 +1,15 @@
 ---
+- name: Use archive.debian.org on an archived Debian release
+  ansible.builtin.include_tasks: archived_release.yml
+  when:
+    - ansible_facts.distribution == "Debian"
+    - ansible_facts.distribution_release in common_archived_releases
+
 - name: Update the apt cache
   ansible.builtin.apt:
     update_cache: true
-    cache_valid_time: 3600
+    # A new sources.list needs a fresh cache, however recent the old one is.
+    cache_valid_time: "{{ 0 if (common_archive_sources | default({})) is changed else 3600 }}"
     lock_timeout: "{{ common_apt_lock_timeout }}"
   register: common_apt_update
   until: common_apt_update is succeeded

@@ -23,3 +23,10 @@ common_extra_packages: []
 
 common_unattended_upgrades: true
 common_apt_lock_timeout: 300
+
+# Debian releases that live on archive.debian.org only. On these, the role
+# rewrites sources.list to the archive before apt update.
+common_archived_releases:
+  - jessie
+  - stretch
+  - buster

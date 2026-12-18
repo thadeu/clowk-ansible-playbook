@@ -1,7 +1,7 @@
 # {{ ansible_managed }}
-# Drop-in read by the "Include /etc/ssh/sshd_config.d/*.conf" line.
-# sshd keeps the first value that it finds for each keyword, and the
-# Include sits at the top of sshd_config, so these values win.
+# Read from the top of sshd_config: by the "Include" line, or as a block
+# on OpenSSH older than 8.2. sshd keeps the first value that it finds for
+# each keyword, so these values win.
 
 Port {{ ssh_port }}
 

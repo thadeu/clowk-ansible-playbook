@@ -1,4 +1,23 @@
 ---
+# Linux 5.6 and later have WireGuard in the kernel. An older kernel, such as
+# 4.19 on Debian 10, builds the module with DKMS, which needs the kernel
+# headers. On Debian 10 the packages come from buster-backports, which the
+# common role adds. The installer then finds WireGuard and skips that step.
+- name: Install WireGuard with DKMS on an old kernel
+  ansible.builtin.apt:
+    name:
+      - "linux-headers-{{ ansible_facts.kernel }}"
+      - wireguard-dkms
+      - wireguard
+    default_release: "{{ ansible_facts.distribution_release }}-backports"
+    state: present
+    lock_timeout: 300
+  when:
+    - ansible_facts.kernel is version('5.6', '<')
+    - ansible_facts.distribution == "Debian"
+    - ansible_facts.distribution_release in common_archived_releases | default([])
+    - "'SKIP_WIREGUARD' not in voodu_install_env"
+
 # The installer also installs Docker when the "docker" binary is missing.
 # The docker role runs first, so the installer finds it and skips that step.
 - name: Install voodu  # noqa: command-instead-of-module
@@ -9,3 +28,14 @@
   become: true
   become_user: "{{ voodu_user }}"
   environment: "{{ voodu_install_env }}"
+
+# When an earlier run failed before the WireGuard module existed, the
+# installer left wg0 failed and does not start it again.
+- name: Start the voodu WireGuard interface
+  ansible.builtin.systemd:
+    name: wg-quick@wg0
+    enabled: true
+    state: started
+  when:
+    - "'SKIP_WIREGUARD' not in voodu_install_env"
+    - not ansible_check_mode

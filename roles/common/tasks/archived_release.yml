@@ -1,0 +1,55 @@
+---
+# A Debian release past its end of life moves from deb.debian.org to
+# archive.debian.org, and apt update then fails with "no longer has a Release
+# file". These tasks point apt at the archive. They run only on such releases.
+
+- name: Keep a copy of the original sources.list
+  ansible.builtin.copy:
+    src: /etc/apt/sources.list
+    dest: /etc/apt/sources.list.before-archive
+    remote_src: true
+    force: false
+    mode: "0644"
+
+- name: Point apt at archive.debian.org
+  register: common_archive_sources
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by Ansible. {{ ansible_facts.distribution_release }} is archived.
+      # The original file is /etc/apt/sources.list.before-archive.
+      deb http://archive.debian.org/debian {{ ansible_facts.distribution_release }} main
+      deb http://archive.debian.org/debian {{ ansible_facts.distribution_release }}-updates main
+      deb http://archive.debian.org/debian-security {{ ansible_facts.distribution_release }}/updates main
+      deb http://archive.debian.org/debian {{ ansible_facts.distribution_release }}-backports main
+
+# The archive Release files have an expired Valid-Until date.
+- name: Accept the expired Release files of the archive
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/99archived-release
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      // Managed by Ansible
+      Acquire::Check-Valid-Until "false";
+
+# An Ubuntu PPA does not work on Debian, and it stops apt update.
+- name: Find the Ubuntu PPA sources
+  ansible.builtin.find:
+    paths: /etc/apt/sources.list.d
+    patterns: "*.list"
+    # find tests each line from its start, so the pattern begins with .*
+    contains: '.*ppa\.launchpad\.net'
+  register: common_ppa_sources
+
+- name: Turn off the Ubuntu PPA sources
+  ansible.builtin.command:
+    cmd: mv {{ item.path }} {{ item.path }}.disabled
+    creates: "{{ item.path }}.disabled"
+  loop: "{{ common_ppa_sources.files }}"
+  loop_control:
+    label: "{{ item.path }}"
